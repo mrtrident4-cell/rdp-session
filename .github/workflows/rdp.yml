@@ -1,0 +1,42 @@
+name: RDP Session
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rdp:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Download ngrok
+        run: |
+          Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+          Expand-Archive ngrok.zip -DestinationPath .
+
+      - name: Enable RDP
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+      - name: Create user
+        run: |
+          $Password = ConvertTo-SecureString "${{ secrets.RDP_PASSWORD }}" -AsPlainText -Force
+          New-LocalUser -Name "runner" -Password $Password
+          Add-LocalGroupMember -Group "Administrators" -Member "runner"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "runner"
+
+      - name: Start ngrok tunnel
+        run: |
+          .\ngrok.exe config add-authtoken $env:NGROK_TOKEN
+          Start-Process -NoNewWindow .\ngrok.exe tcp 3389
+          Start-Sleep -Seconds 10
+          Invoke-RestMethod http://127.0.0.1:4040/api/tunnels | ConvertTo-Json -Depth 5
+        env:
+          NGROK_TOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+
+      - name: Keep alive
+        run: |
+          Write-Host "RDP session active at ngrok tcp tunnel"
+          sleep 21600
